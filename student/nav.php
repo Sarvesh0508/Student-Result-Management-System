@@ -1,148 +1,132 @@
 <?php
-// Protect all student pages
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'student') {
-    header("Location: login.php");
-    exit();
+$student_root = $student_root ?? '../';
+$authUser = require_role($conn, 'student', $student_root . 'student/login.php');
+$studentInfo = $authUser['student'];
+
+$sid      = (int)$studentInfo['student_id'];
+$sname    = (string)$studentInfo['name'];
+$dept     = (string)($studentInfo['department'] ?? 'Student');
+$initials = strtoupper(substr($sname, 0, 1));
+$info     = $studentInfo;
+
+require_once __DIR__ . '/../includes/calculations.php';
+
+$latestForNav = get_student_latest_results($conn, $sid);
+$backlog_count = 0;
+foreach ($latestForNav as $nr) {
+    if (strtoupper((string)$nr['result_status']) !== 'PASS') {
+        $backlog_count++;
+    }
 }
-$sid       = $_SESSION['student_id'];
-$sname     = $_SESSION['user_name'];
-$initials  = strtoupper(substr($sname, 0, 1));
 
-// Get department
-$info = $conn->query("SELECT * FROM student WHERE student_id=$sid")->fetch_assoc();
-$dept = $info['department'] ?? 'Student';
+$malStmt = $conn->prepare("SELECT COUNT(*) AS c FROM malpractice WHERE student_id = ?");
+$malStmt->bind_param('i', $sid);
+$malStmt->execute();
+$mal_count = (int)($malStmt->get_result()->fetch_assoc()['c'] ?? 0);
+$malStmt->close();
 
-// Notifications count - Robust logic
-$backlog_count_row = $conn->query("
-    SELECT COUNT(*) c FROM (
-        SELECT r.course_id
-        FROM result r
-        INNER JOIN (
-            SELECT course_id, MAX(attempt_no) AS max_attempt
-            FROM result
-            WHERE student_id = $sid
-            GROUP BY course_id
-        ) la ON r.course_id = la.course_id AND r.attempt_no = la.max_attempt
-        WHERE r.student_id = $sid AND r.result_status = 'FAIL'
-    ) t
-")->fetch_assoc();
-$backlog_count = $backlog_count_row['c'] ?? 0;
-
-$mal_count = $conn->query(
-    "SELECT COUNT(*) c FROM malpractice WHERE student_id=$sid"
-)->fetch_assoc()['c'];
+$currentPage = basename($_SERVER['PHP_SELF'] ?? '');
 ?>
-
-<!-- TOPBAR -->
 <div class="topbar">
-    <div class="topbar-logo" style="display:flex; align-items:center; gap:15px;">
-        <div id="mobile-toggle" style="display:none; cursor:pointer; font-size:24px; color:#1e293b;">☰</div>
-        <img src="<?= $student_root ?>assets/img/logo.png" alt="logo" style="width:35px;">
+    <div class="topbar-logo">
+        <div id="mobile-toggle" style="display:none; cursor:pointer; font-size:24px; color:#1e293b;" aria-label="Toggle Menu">&#9776;</div>
+        <img src="<?= e($student_root) ?>assets/img/logo.png" alt="ScoreHive Logo" style="width:35px;">
         <h2 style="display:flex; align-items:center; margin:0;">
             <span class="score" style="font-weight:800; color:#1e293b; font-size:22px;">Score</span><span class="hive" style="font-weight:800; color:#ff8c00; font-size:22px;">Hive</span>
-            <span style="font-size:11px; color:#ff8c00; font-weight:800; background:rgba(255,140,0,0.1); padding:5px 10px; border-radius:12px; margin-left:12px; text-transform:uppercase; letter-spacing:1px; border:1px solid rgba(255,140,0,0.2);">Student Portal</span>
+            <span class="topbar-badge-portal" style="font-size:11px; color:#ff8c00; font-weight:800; background:rgba(255,140,0,0.1); padding:5px 10px; border-radius:12px; margin-left:12px; text-transform:uppercase; letter-spacing:1px; border:1px solid rgba(255,140,0,0.2);">Student Portal</span>
         </h2>
     </div>
     <div class="topbar-right">
         <?php if ($backlog_count > 0): ?>
-        <span style="background:#dc3545;color:white;padding:4px 10px;
-                     border-radius:20px;font-size:12px;">
-            ⚠ <?= $backlog_count ?> Backlog<?= $backlog_count>1?'s':'' ?>
+        <span style="background:#dc3545;color:white;padding:4px 10px;border-radius:20px;font-size:12px;">
+            &#9888; <?= $backlog_count ?> Backlog<?= $backlog_count > 1 ? 's' : '' ?>
         </span>
         <?php endif; ?>
-        <span>👤 <?= htmlspecialchars($sname) ?></span>
-        <a href="<?= $student_root ?>logout.php"
-           style="background:#dc3545;color:white;padding:6px 13px;
-                  border-radius:6px;text-decoration:none;font-size:12px;">
-            Logout
-        </a>
+        <span class="topbar-user">&#128100; <?= e($sname) ?></span>
+        <form method="POST" action="<?= e($student_root) ?>logout.php" style="display:inline;margin:0;">
+            <?= csrf_field() ?>
+            <button type="submit" style="background:#dc3545;color:white;padding:7px 14px;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">
+                Logout
+            </button>
+        </form>
     </div>
 </div>
 
-<!-- SIDEBAR -->
 <div class="sidebar">
     <div class="sidebar-profile">
-        <div class="sidebar-avatar"><?= $initials ?></div>
-        <div class="sidebar-name"><?= htmlspecialchars($sname) ?></div>
-        <div class="sidebar-dept"><?= $dept ?></div>
+        <div class="sidebar-avatar"><?= e($initials) ?></div>
+        <div class="sidebar-name"><?= e($sname) ?></div>
+        <div class="sidebar-dept"><?= e($dept) ?></div>
     </div>
 
     <div class="sidebar-section">STUDENT HUB</div>
-    <a href="dashboard.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='dashboard.php'?'active':'' ?>">
-        <span class="icon">🏠</span> Dashboard
+    <a href="dashboard.php" class="<?= $currentPage === 'dashboard.php' ? 'active' : '' ?>">
+        <span class="icon">&#127968;</span> Dashboard
     </a>
-    <a href="profile.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='profile.php'?'active':'' ?>">
-        <span class="icon">👤</span> My Profile
+    <a href="profile.php" class="<?= $currentPage === 'profile.php' ? 'active' : '' ?>">
+        <span class="icon">&#128100;</span> My Profile
     </a>
 
     <div class="sidebar-section">Results</div>
-    <a href="results.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='results.php'?'active':'' ?>">
-        <span class="icon">📄</span> View Results
+    <a href="results.php" class="<?= $currentPage === 'results.php' ? 'active' : '' ?>">
+        <span class="icon">&#128196;</span> View Results
     </a>
-    <a href="semester.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='semester.php'?'active':'' ?>">
-        <span class="icon">📚</span> Semester-wise
+    <a href="semester.php" class="<?= $currentPage === 'semester.php' ? 'active' : '' ?>">
+        <span class="icon">&#128218;</span> Semester-wise
     </a>
-    <a href="backlogs.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='backlogs.php'?'active':'' ?>">
-        <span class="icon">🚨</span> Arrears / Backlogs
+    <a href="backlogs.php" class="<?= $currentPage === 'backlogs.php' ? 'active' : '' ?>">
+        <span class="icon">&#128680;</span> Arrears / Backlogs
         <?php if ($backlog_count > 0): ?>
-        <span style="background:#dc3545;color:white;padding:2px 7px;
-                     border-radius:10px;font-size:11px;margin-left:auto;">
+        <span style="background:#dc3545;color:white;padding:2px 7px;border-radius:10px;font-size:11px;margin-left:auto;">
             <?= $backlog_count ?>
         </span>
         <?php endif; ?>
     </a>
-    <a href="marksheet.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='marksheet.php'?'active':'' ?>">
-        <span class="icon">📜</span> Print Marksheet
+    <a href="marksheet.php" class="<?= $currentPage === 'marksheet.php' ? 'active' : '' ?>">
+        <span class="icon">&#128220;</span> Print Marksheet
     </a>
 
     <div class="sidebar-section">Analysis</div>
-    <a href="performance.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='performance.php'?'active':'' ?>">
-        <span class="icon">📊</span> Performance
+    <a href="performance.php" class="<?= $currentPage === 'performance.php' ? 'active' : '' ?>">
+        <span class="icon">&#128202;</span> Performance
     </a>
-    <a href="rank.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='rank.php'?'active':'' ?>">
-        <span class="icon">🏆</span> My Rank
+    <a href="rank.php" class="<?= $currentPage === 'rank.php' ? 'active' : '' ?>">
+        <span class="icon">&#127942;</span> My Rank
     </a>
 
-    <div class="sidebar-section">Other</div>
+    <div class="sidebar-section">Account</div>
     <?php if ($mal_count > 0): ?>
-    <a href="malpractice.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='malpractice.php'?'active':'' ?>">
-        <span class="icon">🛑</span> Malpractice
-        <span style="background:#dc3545;color:white;padding:2px 7px;
-                     border-radius:10px;font-size:11px;margin-left:auto;">
+    <a href="malpractice.php" class="<?= $currentPage === 'malpractice.php' ? 'active' : '' ?>">
+        <span class="icon">&#128721;</span> Malpractice
+        <span style="background:#dc3545;color:white;padding:2px 7px;border-radius:10px;font-size:11px;margin-left:auto;">
             <?= $mal_count ?>
         </span>
     </a>
     <?php endif; ?>
-    <a href="change_password.php"
-       class="<?= basename($_SERVER['PHP_SELF'])==='change_password.php'?'active':'' ?>">
-        <span class="icon">🔑</span> Change Password
+    <a href="change_password.php" class="<?= $currentPage === 'change_password.php' ? 'active' : '' ?>">
+        <span class="icon">&#128273;</span> Change Password
     </a>
 </div>
 
 <script>
-document.getElementById('mobile-toggle').onclick = function() {
-    document.querySelector('.sidebar').classList.toggle('show');
-};
-// Auto-detect mobile to show toggle
-function checkMobile() {
-    if (window.innerWidth <= 992) {
-        document.getElementById('mobile-toggle').style.display = 'block';
-    } else {
-        document.getElementById('mobile-toggle').style.display = 'none';
-        document.querySelector('.sidebar').classList.remove('show');
+(function() {
+    var toggle = document.getElementById('mobile-toggle');
+    var sidebar = document.querySelector('.sidebar');
+    if (toggle && sidebar) {
+        toggle.addEventListener('click', function() {
+            sidebar.classList.toggle('show');
+        });
     }
-}
-window.onresize = checkMobile;
-checkMobile();
+    function checkMobile() {
+        if (!toggle || !sidebar) return;
+        if (window.innerWidth <= 992) {
+            toggle.style.display = 'block';
+        } else {
+            toggle.style.display = 'none';
+            sidebar.classList.remove('show');
+        }
+    }
+    window.addEventListener('resize', checkMobile);
+    checkMobile();
+})();
 </script>
-
-

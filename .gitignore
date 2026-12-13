@@ -1,9 +1,23 @@
 # IDE / Editors
 .vscode/
+.idea/
 
-# Local configuration & environment
-includes/connect.php
+# Local configuration & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.crt
 
-# Temp / Scratch files
+# Vercel local CLI state
+.vercel/
+
+# Dependencies
+vendor/
+node_modules/
+
+# Temp / Scratch / OS files
 scratch/
 *.log
+.DS_Store
+Thumbs.db

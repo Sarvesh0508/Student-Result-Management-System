@@ -1,124 +1,153 @@
 <?php
-include("../../includes/connect.php");
-$root = "../../";
-$msg  = "";
+require_once __DIR__ . '/../../includes/connect.php';
+$root = '../../';
+require_once __DIR__ . '/../../includes/teacher_auth.php';
+
+$msgType = '';
+$msgText = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $name   = $conn->real_escape_string(trim($_POST['name']));
-    $mobile = $conn->real_escape_string(trim($_POST['mobile_number']));
-    $dept   = $conn->real_escape_string(trim($_POST['department']));
-    $batch  = $conn->real_escape_string(trim($_POST['batch'] ?? ''));
-    $email  = $conn->real_escape_string(trim($_POST['email']));
-    $pass   = trim($_POST['password']);
-
-    // Check duplicate email
-    $dup = $conn->query("SELECT student_id FROM student WHERE email='$email'");
-    if ($dup->num_rows > 0) {
-        $msg = "error:A student with this email already exists.";
+    if (!require_csrf_post()) {
+        $msgType = 'danger';
+        $msgText = 'Invalid security token. Please try again.';
     } else {
-        $reg_no = $conn->real_escape_string(trim($_POST['register_number']));
+        $name   = trim((string)($_POST['name'] ?? ''));
+        $reg_no = strtoupper(trim((string)($_POST['register_number'] ?? '')));
+        $dept   = trim((string)($_POST['department'] ?? ''));
+        $batch  = (int)($_POST['batch'] ?? 0);
+        $mobile = trim((string)($_POST['mobile_number'] ?? ''));
+        $email  = trim((string)($_POST['email'] ?? ''));
+        $pass   = (string)($_POST['password'] ?? '');
 
-        // Check duplicate Register Number
-        $dup_reg = $conn->query("SELECT student_id FROM student WHERE register_number='$reg_no'");
-        
-        if ($dup_reg->num_rows > 0) {
-            $msg = "error:This Register Number is already assigned to another student.";
+        if ($name === '' || $reg_no === '' || $dept === '' || $batch < 1990 || $batch > 2100 || $mobile === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $msgType = 'danger';
+            $msgText = 'Please fill in all fields with valid details (including a valid email and 4-digit batch year).';
+        } elseif (strlen($pass) < 6) {
+            $msgType = 'danger';
+            $msgText = 'Login password must be at least 6 characters.';
         } else {
-            // Insert into student table
-            $conn->query("
-                INSERT INTO student (name, register_number, mobile_number, department, batch, email)
-                VALUES ('$name', '$reg_no', '$mobile', '$dept', '$batch', '$email')
-            ");
-            $new_id = $conn->insert_id;
+            $conn->begin_transaction();
+            try {
+                $dupEmail = $conn->prepare("SELECT student_id FROM student WHERE email = ? LIMIT 1");
+                $dupEmail->bind_param('s', $email);
+                $dupEmail->execute();
+                $hasEmail = $dupEmail->get_result()->num_rows > 0;
+                $dupEmail->close();
 
-            // Also create login in users table
-            $conn->query("
-                INSERT INTO users (email, password, role)
-                VALUES ('$email', '$pass', 'student')
-            ");
+                $dupUser = $conn->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+                $dupUser->bind_param('s', $email);
+                $dupUser->execute();
+                $hasUser = $dupUser->get_result()->num_rows > 0;
+                $dupUser->close();
 
-            // Redirect to list to prevent double-submission
-            header("Location: list.php?added=1");
-            exit();
+                $dupReg = $conn->prepare("SELECT student_id FROM student WHERE register_number = ? LIMIT 1");
+                $dupReg->bind_param('s', $reg_no);
+                $dupReg->execute();
+                $hasReg = $dupReg->get_result()->num_rows > 0;
+                $dupReg->close();
+
+                if ($hasEmail || $hasUser) {
+                    $conn->rollback();
+                    $msgType = 'danger';
+                    $msgText = 'An account with this email already exists.';
+                } elseif ($hasReg) {
+                    $conn->rollback();
+                    $msgType = 'danger';
+                    $msgText = 'This Register Number is already assigned to another student.';
+                } else {
+                    $insSt = $conn->prepare(
+                        "INSERT INTO student (name, register_number, mobile_number, department, batch, email)
+                         VALUES (?, ?, ?, ?, ?, ?)"
+                    );
+                    $insSt->bind_param('ssssis', $name, $reg_no, $mobile, $dept, $batch, $email);
+                    $insSt->execute();
+                    $insSt->close();
+
+                    $hashedPw = hash_password_secure($pass);
+                    $role     = 'student';
+                    $insUsr = $conn->prepare(
+                        "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)"
+                    );
+                    $insUsr->bind_param('ssss', $name, $email, $hashedPw, $role);
+                    $insUsr->execute();
+                    $insUsr->close();
+
+                    $conn->commit();
+                    safe_redirect('list.php?added=1');
+                }
+            } catch (Throwable $e) {
+                $conn->rollback();
+                error_log('Add student failed: ' . $e->getMessage());
+                $msgType = 'danger';
+                $msgText = 'Database error while adding student. Please verify unique register number and email.';
+            }
         }
     }
 }
 ?>
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Add Student - ScoreHive</title>
-<link rel="stylesheet" href="../../assets/css/layout.css?v=1.2">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/layout.css?v=2.0">
 </head>
 <body>
-<?php include("../../includes/header.php"); ?>
+<?php require_once __DIR__ . '/../../includes/header.php'; ?>
 <div class="main">
 
 <div class="page-title">
-    Add New Student
+    <span>Add New Student</span>
     <a href="list.php" class="btn btn-dark">&#8592; Back to List</a>
 </div>
 
-<?php if ($msg): list($type,$text) = explode(":",$msg,2); ?>
-<div class="alert alert-<?= $type==='success'?'success':'danger' ?>">
-    <?= htmlspecialchars($text) ?>
-    <?php if ($type==='success'): ?>
-        &nbsp; <a href="list.php">View all students &rarr;</a>
-    <?php endif; ?>
+<?php if ($msgText !== ''): ?>
+<div class="alert alert-<?= $msgType === 'success' ? 'success' : 'danger' ?>">
+    <?= e($msgText) ?>
 </div>
 <?php endif; ?>
 
 <div class="form-box">
 <form method="POST">
+    <?= csrf_field() ?>
 
-    <label>Full Name</label>
-    <input type="text" name="name"
-           value="<?= htmlspecialchars($_POST['name'] ?? '') ?>"
-           placeholder="e.g. Rahul Kumar" required>
+    <label for="name">Full Name</label>
+    <input id="name" type="text" name="name" value="<?= e($_POST['name'] ?? '') ?>" placeholder="e.g. Rahul Kumar" required>
 
-    <label>Register Number (e.g. RA24...)</label>
-    <input type="text" name="register_number"
-           value="<?= htmlspecialchars($_POST['register_number'] ?? '') ?>"
-           placeholder="e.g. RA2411003012162" required>
+    <label for="register_number">Register Number</label>
+    <input id="register_number" type="text" name="register_number" value="<?= e($_POST['register_number'] ?? '') ?>" placeholder="e.g. RA2411003012168" required>
 
-    <label>Department</label>
-    <select name="department" required>
+    <label for="department">Department</label>
+    <select id="department" name="department" required>
         <option value="">-- Select Department --</option>
         <?php
         $depts = ['CSE','ECE','EEE','MECH','CIVIL','IT','AIDS','AIML','CSD'];
         foreach ($depts as $d):
             $sel = (($_POST['department'] ?? '') === $d) ? 'selected' : '';
         ?>
-        <option value="<?= $d ?>" <?= $sel ?>><?= $d ?></option>
+        <option value="<?= e($d) ?>" <?= $sel ?>><?= e($d) ?></option>
         <?php endforeach; ?>
     </select>
 
-    <label>Batch (Year of Joining)</label>
-    <input type="text" name="batch"
-           value="<?= htmlspecialchars($_POST['batch'] ?? '') ?>"
-           placeholder="e.g. 2021" required>
+    <label for="batch">Batch (Year of Joining)</label>
+    <input id="batch" type="number" name="batch" min="1990" max="2100" value="<?= e($_POST['batch'] ?? date('Y')) ?>" required>
 
-    <label>Mobile Number</label>
-    <input type="text" name="mobile_number"
-           value="<?= htmlspecialchars($_POST['mobile_number'] ?? '') ?>"
-           placeholder="10-digit mobile" maxlength="15" required>
+    <label for="mobile_number">Mobile Number</label>
+    <input id="mobile_number" type="text" name="mobile_number" value="<?= e($_POST['mobile_number'] ?? '') ?>" placeholder="10-digit mobile" maxlength="15" required>
 
-    <label>Email</label>
-    <input type="email" name="email"
-           value="<?= htmlspecialchars($_POST['email'] ?? '') ?>"
-           placeholder="student@email.com" required>
+    <label for="email">Email</label>
+    <input id="email" type="email" name="email" value="<?= e($_POST['email'] ?? '') ?>" placeholder="student@email.com" required>
 
-    <label>Login Password</label>
-    <input type="password" name="password"
-           placeholder="Set login password for student" required>
+    <label for="password">Initial Login Password (min 6 characters)</label>
+    <input id="password" type="password" name="password" minlength="6" placeholder="Set login password for student" required>
 
-    <div style="background:#e8f4fd;border-radius:6px;padding:10px;
-                font-size:13px;margin:10px 0;color:#0c5460;">
-        &#9432; This will create a login account for the student automatically.
+    <div style="background:#eff6ff;border-radius:8px;padding:10px 12px;font-size:13px;margin:14px 0;color:#1e40af;">
+        &#9432; Creates both the student record and a hashed login account atomically.
     </div>
 
-    <button type="submit" class="btn btn-success"
-            style="width:100%;padding:11px;font-size:15px;margin-top:8px;">
+    <button type="submit" class="btn btn-success" style="width:100%;padding:12px;font-size:15px;">
         &#10003; Add Student
     </button>
 </form>
@@ -127,6 +156,3 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </div>
 </body>
 </html>
-
-
-

@@ -1,60 +1,77 @@
 <?php
-include("../includes/connect.php");
-$student_root = "../";
-include("nav.php");
+require_once __DIR__ . '/../includes/connect.php';
+$student_root = '../';
+require_once __DIR__ . '/nav.php';
 
-$rows = $conn->query("
+$stmt = $conn->prepare("
     SELECT m.*, c.course_title, c.course_code
     FROM malpractice m
-    JOIN course c ON m.course_id=c.course_id
-    WHERE m.student_id=$sid
+    JOIN course c ON m.course_id = c.course_id
+    WHERE m.student_id = ?
     ORDER BY m.malpractice_id DESC
 ");
+$stmt->bind_param('i', $sid);
+$stmt->execute();
+$rows = $stmt->get_result();
+$cases = [];
+while ($r = $rows->fetch_assoc()) {
+    $cases[] = $r;
+}
+$stmt->close();
 ?>
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Malpractice - ScoreHive</title>
-<link rel="stylesheet" href="../assets/css/student_layout.css?v=1.2">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/student_layout.css?v=2.0">
 </head>
 <body>
 <div class="main">
-<div class="page-title">🚫 Malpractice Cases</div>
+<div class="page-title">&#128683; Malpractice Cases</div>
 
+<?php if (empty($cases)): ?>
+<div class="card">
+    <div class="alert alert-success" style="margin-bottom:0;">
+        &#9989; You have no malpractice cases recorded against your name.
+    </div>
+</div>
+<?php else: ?>
 <div class="alert alert-danger">
-    ⚠ The following malpractice case(s) are recorded against your name.
+    &#9888; The following malpractice case(s) are recorded against your name.
     Contact your department for clarification.
 </div>
 
 <div class="card">
 <div class="table-wrap">
 <table>
-    <tr>
-        <th>#</th><th>Subject</th><th>Semester</th>
-        <th>Type</th><th>Action Taken</th>
-    </tr>
-    <?php $i=1; while ($r = $rows->fetch_assoc()): ?>
+    <thead>
+        <tr>
+            <th>#</th><th>Subject</th><th>Semester</th>
+            <th>Type</th><th>Action Taken</th>
+        </tr>
+    </thead>
+    <tbody>
+    <?php $i = 1; foreach ($cases as $r): ?>
     <tr style="background:#fff5f5;">
         <td><?= $i++ ?></td>
         <td>
-            <b><?= htmlspecialchars($r['course_title']) ?></b><br>
-            <small style="color:#888;"><?= $r['course_code'] ?></small>
+            <b><?= e($r['course_title']) ?></b><br>
+            <small style="color:#64748b;"><?= e($r['course_code']) ?></small>
         </td>
-        <td>Semester <?= $r['semester'] ?></td>
-        <td><span class="badge badge-fail">
-            <?= htmlspecialchars($r['malpractice_type']) ?>
-        </span></td>
-        <td style="color:#856404;font-weight:bold;">
-            <?= htmlspecialchars($r['action_taken']) ?>
-        </td>
+        <td>Semester <?= (int)$r['semester'] ?></td>
+        <td><span class="badge badge-fail"><?= e($r['malpractice_type']) ?></span></td>
+        <td style="color:#92400e;font-weight:bold;"><?= e($r['action_taken']) ?></td>
     </tr>
-    <?php endwhile; ?>
+    <?php endforeach; ?>
+    </tbody>
 </table>
 </div>
 </div>
+<?php endif; ?>
 
 </div>
 </body>
 </html>
-
-

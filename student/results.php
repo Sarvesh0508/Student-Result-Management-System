@@ -1,85 +1,67 @@
 <?php
-include("../includes/connect.php");
-$student_root = "../";
-include("nav.php");
+require_once __DIR__ . '/../includes/connect.php';
+$student_root = '../';
+require_once __DIR__ . '/nav.php';
 
-$filter_sem    = $_GET['semester'] ?? '';
-$filter_status = $_GET['status']   ?? '';
-$search        = $_GET['search']   ?? '';
+$filter_sem    = isset($_GET['semester']) && $_GET['semester'] !== '' ? (int)$_GET['semester'] : 0;
+$filter_status = strtoupper(trim((string)($_GET['status'] ?? '')));
+if (!in_array($filter_status, ['', 'PASS', 'FAIL', 'WITHHELD', 'INCOMPLETE'], true)) {
+    $filter_status = '';
+}
+$search = trim((string)($_GET['search'] ?? ''));
 
-// ── Get semesters that have results ──
-$sems_res = $conn->query(
-    "SELECT DISTINCT c.semester FROM result r
-     JOIN course c ON r.course_id = c.course_id
-     WHERE r.student_id = $sid ORDER BY c.semester"
-);
 $completed_sems = [];
-if ($sems_res) {
-    while ($s = $sems_res->fetch_assoc()) {
-        $completed_sems[] = (int)$s['semester'];
+foreach ($latestForNav as $lr) {
+    $s = (int)$lr['semester'];
+    if ($s > 0 && !in_array($s, $completed_sems, true)) {
+        $completed_sems[] = $s;
     }
 }
-
+sort($completed_sems);
 $max_sem = 8;
 
-// ── Build WHERE for outer query ──
-$extra = "";
-if ($filter_sem)    $extra .= " AND c.semester = " . intval($filter_sem);
-if ($filter_status) $extra .= " AND r.result_status = '" . $conn->real_escape_string($filter_status) . "'";
-if ($search)        $extra .= " AND c.course_title LIKE '%" . $conn->real_escape_string($search) . "%'";
-
-// ── Latest attempt per course only ──
-$rows = $conn->query("
-    SELECT r.result_id, r.student_id, r.course_id, r.marks, r.grade,
-           r.attempt_no, r.result_status, r.backlog_status,
-           r.exam_month_year, r.faculty_id,
-           c.course_title, c.course_code, c.semester, c.credit,
-           f.faculty_name
-    FROM result r
-    JOIN course c ON r.course_id = c.course_id
-    LEFT JOIN faculty f ON r.faculty_id = f.faculty_id
-    INNER JOIN (
-        SELECT course_id, MAX(attempt_no) AS max_attempt
-        FROM result
-        WHERE student_id = $sid
-        GROUP BY course_id
-    ) latest ON r.course_id = latest.course_id
-            AND r.attempt_no = latest.max_attempt
-            AND r.student_id = $sid
-    WHERE 1=1 $extra
-    ORDER BY c.semester, c.course_title
-");
+$filteredRows = array_values(array_filter($latestForNav, function (array $r) use ($filter_sem, $filter_status, $search): bool {
+    if ($filter_sem > 0 && (int)$r['semester'] !== $filter_sem) {
+        return false;
+    }
+    if ($filter_status !== '' && strtoupper((string)$r['result_status']) !== $filter_status) {
+        return false;
+    }
+    if ($search !== '') {
+        $hay = strtolower($r['course_title'] . ' ' . $r['course_code']);
+        if (!str_contains($hay, strtolower($search))) {
+            return false;
+        }
+    }
+    return true;
+}));
 ?>
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Results - ScoreHive</title>
-<link rel="stylesheet" href="../assets/css/student_layout.css?v=1.2">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/student_layout.css?v=2.0">
 <style>
-.sem-tabs { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:18px; }
+.sem-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
 .sem-tab {
-    padding:6px 14px; border-radius:20px; font-size:12px;
-    border:1px solid #d1d5db; color:#6b7280; background:#fff;
-    text-decoration:none; transition:all 0.15s; user-select:none; display:inline-block;
+    padding:7px 14px; border-radius:20px; font-size:12px; font-weight:600;
+    border:1px solid #d1d5db; color:#475569; background:#fff;
+    text-decoration:none; transition:all 0.15s; display:inline-block;
 }
-.sem-tab:hover { border-color:#7c3aed; color:#7c3aed; }
-.sem-tab.active { background:#1a1f2e; color:#fff !important; border-color:#1a1f2e; }
+.sem-tab:hover { border-color:#ff8c00; color:#ff8c00; }
+.sem-tab.active { background:#1e293b; color:#fff !important; border-color:#1e293b; }
 .sem-tab.no-data { opacity:0.45; }
-.sem-tab.no-data:hover { border-color:#d1d5db; color:#6b7280; cursor:default; }
-.marks-bar-wrap { display:flex; align-items:center; gap:7px; }
-.marks-bar { width:50px; height:6px; border-radius:3px; background:#e5e7eb; overflow:hidden; flex-shrink:0; }
+.marks-bar-wrap { display:flex; align-items:center; gap:8px; }
+.marks-bar { width:52px; height:6px; border-radius:3px; background:#e5e7eb; overflow:hidden; flex-shrink:0; }
 .marks-bar-fill { height:100%; border-radius:3px; }
-.badge { display:inline-flex; align-items:center; justify-content:center; padding:3px 10px; border-radius:12px; font-size:11px; font-weight:600; }
 .badge-o       { background:#ede9fe; color:#5b21b6; }
 .badge-a       { background:#d1fae5; color:#065f46; }
 .badge-b       { background:#dbeafe; color:#1e40af; }
 .badge-c       { background:#fef3c7; color:#92400e; }
 .badge-f       { background:#fee2e2; color:#991b1b; }
-.badge-pass    { background:#dcfce7; color:#15803d; }
-.badge-fail    { background:#fee2e2; color:#991b1b; }
-.badge-none    { background:#f3f4f6; color:#6b7280; }
-.badge-cleared { background:#dcfce7; color:#15803d; }
-.badge-active  { background:#fee2e2; color:#991b1b; }
 @media print { .no-print { display:none !important; } }
 </style>
 </head>
@@ -87,17 +69,15 @@ $rows = $conn->query("
 <div class="main">
 
 <div class="page-title">
-    My Results
-    <a href="marksheet.php" class="btn btn-print no-print">🖨 Print Marksheet</a>
+    <span>My Results</span>
+    <a href="marksheet.php" class="btn btn-print no-print">&#128424; Print Marksheet</a>
 </div>
 
-<!-- Semester Tabs -->
 <div class="sem-tabs no-print">
-    <a href="results.php"
-       class="sem-tab <?= ($filter_sem === '') ? 'active' : '' ?>">All</a>
+    <a href="results.php" class="sem-tab <?= $filter_sem === 0 ? 'active' : '' ?>">All</a>
     <?php for ($sem = 1; $sem <= $max_sem; $sem++):
-        $has_data  = in_array($sem, $completed_sems);
-        $is_active = ((int)$filter_sem === $sem);
+        $has_data  = in_array($sem, $completed_sems, true);
+        $is_active = ($filter_sem === $sem);
     ?>
         <a href="results.php?semester=<?= $sem ?>"
            class="sem-tab <?= $is_active ? 'active' : '' ?> <?= !$has_data ? 'no-data' : '' ?>">
@@ -106,73 +86,76 @@ $rows = $conn->query("
     <?php endfor; ?>
 </div>
 
-<!-- Search + Filter -->
-<div style="display:flex;gap:10px;margin-bottom:15px;flex-wrap:wrap;" class="no-print">
-    <form method="GET" style="display:flex;gap:10px;flex:1;flex-wrap:wrap;">
-        <?php if ($filter_sem): ?>
+<div class="card no-print" style="padding:16px; margin-bottom:20px;">
+    <form method="GET" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <?php if ($filter_sem > 0): ?>
         <input type="hidden" name="semester" value="<?= $filter_sem ?>">
         <?php endif; ?>
-        <input type="text" name="search" placeholder="Search subject..."
-               value="<?= htmlspecialchars($search) ?>"
-               style="flex:1;min-width:180px;padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;">
-        <select name="status" style="padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;">
+        <input type="text" name="search" placeholder="Search subject or code..."
+               value="<?= e($search) ?>" style="flex:1;min-width:180px;">
+        <select name="status" style="width:auto;min-width:150px;">
             <option value="">All Status</option>
-            <option value="PASS" <?= $filter_status==='PASS'?'selected':'' ?>>Pass Only</option>
-            <option value="FAIL" <?= $filter_status==='FAIL'?'selected':'' ?>>Fail Only</option>
+            <option value="PASS" <?= $filter_status === 'PASS' ? 'selected' : '' ?>>Pass Only</option>
+            <option value="FAIL" <?= $filter_status === 'FAIL' ? 'selected' : '' ?>>Fail Only</option>
+            <option value="WITHHELD" <?= $filter_status === 'WITHHELD' ? 'selected' : '' ?>>Withheld</option>
+            <option value="INCOMPLETE" <?= $filter_status === 'INCOMPLETE' ? 'selected' : '' ?>>Incomplete</option>
         </select>
         <button type="submit" class="btn btn-orange">Search</button>
         <a href="results.php" class="btn btn-dark">Reset</a>
     </form>
 </div>
 
-<!-- Results Table -->
 <div class="card">
 <div class="table-wrap">
 <table>
-    <tr>
-        <th>#</th><th>Subject</th><th>Code</th><th>Sem</th><th>Credits</th>
-        <th>Marks / 100</th><th>Grade</th><th>Status</th><th>Attempt</th>
-        <th>Backlog</th><th>Faculty</th><th>Exam</th>
-    </tr>
-    <?php
-    $i = 1; $row_count = 0;
-    while ($r = $rows->fetch_assoc()):
-        $row_count++;
-        $pct       = (int)$r['marks'];
-        $bar_color = $pct >= 75 ? '#28a745' : ($pct >= 50 ? '#ffc107' : '#dc3545');
-        $backlog_val   = strtolower(trim($r['backlog_status'] ?? ''));
+    <thead>
+        <tr>
+            <th>#</th><th>Subject</th><th>Code</th><th>Sem</th><th>Credits</th>
+            <th>Marks / 100</th><th>Grade</th><th>Status</th><th>Attempt</th>
+            <th>Backlog</th><th>Faculty</th><th>Exam</th>
+        </tr>
+    </thead>
+    <tbody>
+    <?php $i = 1; foreach ($filteredRows as $r):
+        $pct       = (float)$r['marks'];
+        $bar_color = $pct >= 75 ? '#10b981' : ($pct >= 50 ? '#f59e0b' : '#ef4444');
+        $backlog_val   = strtolower(trim((string)($r['backlog_status'] ?? '')));
         $backlog_class = ($backlog_val === 'cleared') ? 'cleared' : (($backlog_val === 'active') ? 'active' : 'none');
-        $backlog_label = strtoupper($r['backlog_status'] ?? 'NONE');
-        $faculty = trim($r['faculty_name'] ?? '');
+        $backlog_label = strtoupper((string)($r['backlog_status'] ?? 'NONE'));
+        $faculty = trim((string)($r['faculty_name'] ?? ''));
         if ($faculty === '') $faculty = '-';
+        $statusClass = ($r['result_status'] === 'PASS') ? 'pass' : 'fail';
+        $gradeClass  = strtolower((string)$r['grade']);
+        if (!in_array($gradeClass, ['o','a','b','c','f'], true)) $gradeClass = 'none';
     ?>
     <tr>
         <td><?= $i++ ?></td>
-        <td><b><?= htmlspecialchars($r['course_title']) ?></b></td>
-        <td style="color:#888;font-size:12px;"><?= htmlspecialchars($r['course_code']) ?></td>
+        <td><b><?= e($r['course_title']) ?></b></td>
+        <td style="color:#64748b;font-size:12px;"><?= e($r['course_code']) ?></td>
         <td>Sem <?= (int)$r['semester'] ?></td>
         <td style="text-align:center;"><?= (int)$r['credit'] ?></td>
         <td>
             <div class="marks-bar-wrap">
-                <span style="min-width:36px;font-weight:bold;color:<?= $bar_color ?>;"><?= $pct ?>.00</span>
+                <span style="min-width:44px;font-weight:700;color:<?= $bar_color ?>;"><?= number_format($pct, 2) ?></span>
                 <div class="marks-bar">
-                    <div class="marks-bar-fill" style="width:<?= $pct ?>%;background:<?= $bar_color ?>;"></div>
+                    <div class="marks-bar-fill" style="width:<?= min(100, max(0, $pct)) ?>%;background:<?= $bar_color ?>;"></div>
                 </div>
             </div>
         </td>
-        <td><span class="badge badge-<?= strtolower(htmlspecialchars($r['grade'])) ?>"><?= htmlspecialchars($r['grade']) ?></span></td>
-        <td><span class="badge badge-<?= strtolower(htmlspecialchars($r['result_status'])) ?>"><?= htmlspecialchars($r['result_status']) ?></span></td>
+        <td><span class="badge badge-<?= e($gradeClass) ?>"><?= e($r['grade']) ?></span></td>
+        <td><span class="badge badge-<?= $statusClass ?>"><?= e($r['result_status']) ?></span></td>
         <td style="text-align:center;"><?= (int)$r['attempt_no'] ?></td>
-        <td><span class="badge badge-<?= $backlog_class ?>"><?= htmlspecialchars($backlog_label) ?></span></td>
-        <td style="font-size:12px;color:#555;"><?= htmlspecialchars($faculty) ?></td>
-        <td style="font-size:12px;"><?= htmlspecialchars($r['exam_month_year'] ?? '') ?></td>
+        <td><span class="badge badge-<?= $backlog_class ?>"><?= e($backlog_label) ?></span></td>
+        <td style="font-size:12px;color:#475569;"><?= e($faculty) ?></td>
+        <td style="font-size:12px;"><?= e($r['exam_month_year'] ?? '') ?></td>
     </tr>
-    <?php endwhile; ?>
-    <?php if ($row_count === 0): ?>
+    <?php endforeach; ?>
+    <?php if (empty($filteredRows)): ?>
     <tr>
-        <td colspan="12" style="text-align:center;color:#888;padding:30px;">No results found.</td>
+        <td colspan="12" style="text-align:center;color:#64748b;padding:36px;">No results found matching your filter.</td>
     </tr>
     <?php endif; ?>
+    </tbody>
 </table>
 </div>
 </div>
@@ -180,5 +163,3 @@ $rows = $conn->query("
 </div>
 </body>
 </html>
-
-

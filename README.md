@@ -1,91 +1,105 @@
-# 🎓 ScoreHive | Student Result Management System
+# ScoreHive | Student Result Management System
 
-ScoreHive is a modern, premium, and feature-rich Academic Result Management Portal built with **PHP, MySQL, and CSS3 HSL glassmorphic design**. It is engineered to streamline academic administration by providing distinct portals for **Students** and **Faculty/Administrators** to view, enter, and analyze academic performance.
-
----
-
-## ✨ Features
-
-### 👤 Student Portal
-*   **Aesthetic Performance Dashboard:** Visually track overall SGPA, CGPA, and backlog count using high-end glassmorphic UI.
-*   **Result Explorer:** View detailed marksheets for any semester with credit and grade breakdowns.
-*   **Backlog & History Tracking:** Monitor past backlog details and exam attempts.
-*   **Malpractice Monitoring:** View status and actions taken regarding academic integrity.
-*   **Account Security:** Change password and reset via security questions.
-
-### 👨‍🏫 Faculty & Admin Portal
-*   **Interactive Management Panel:** Manage students, courses, faculty, and marks input.
-*   **Enrollment Tracking:** Enroll students in courses and assign faculty guides.
-*   **Reports Generator:** Generate academic reports and performance analytics.
-*   **Malpractice Registrar:** Log academic irregularities and record administrative actions.
-*   **Password Management:** Security question setup for secure password resets.
+ScoreHive is a PHP 8.x & MySQL Academic Result Management Portal with distinct **Student** and **Teacher/Admin** portals for managing enrollments, entering marks, tracking backlogs, computing credit-weighted SGPA/CGPA, generating printable marksheets, and visualizing academic analytics.
 
 ---
 
-## 🛠️ Technology Stack
+## Key Features
 
-*   **Backend:** PHP 8.x (using mysqli prepared statements for SQL injection prevention)
-*   **Database:** MySQL / MariaDB (relational schema with query optimization)
-*   **Frontend:** HTML5, CSS3 Custom Properties (`:root` variables), CSS animations, and Google Fonts (`Outfit`)
-*   **Features:** Interactive 3D tilt effects, responsive grid styling, and animated gradient backdrops.
+### Student Portal (`/student/`)
+- **Dashboard:** Real-time SGPA, CGPA, pass rate, class rank, backlog alerts, and marks split chart.
+- **Results & Semester Explorer:** Filterable subject results and semester-wise credit/grade breakdown.
+- **Arrears / Backlogs:** Active backlog alerts and cleared backlog progression history.
+- **Printable Marksheet:** Official print-ready marksheet for any semester or all semesters.
+- **Performance Analytics & Class Rank:** Subject-wise bar chart, grade distribution, SGPA/CGPA trend, and competition-ranked leaderboard.
+- **Account Security:** Password updates (`password_hash`) and security recovery question management.
+
+### Teacher / Admin Portal (`/teacher/`)
+- **Dashboard & Analytics:** Latest-attempt pass/fail overview, grade distribution, department-wise analytics, and class topper summary.
+- **Student, Course & Faculty Management:** Atomic student + account creation, duplicate email/register-number protection, enrollment tracking, and course/faculty assignments.
+- **Bulk Marks Entry & Re-exams:** Supports both first-time enrollments and arrear retake entries (`attempt_no > 1`) inside ACID transactions.
+- **Result Modification & Audit Trail:** Revaluation/score edits with automatic backlog synchronization, SGPA/CGPA recalculation, and persistent `result_audit_log`.
+- **Malpractice Registry:** Record and manage academic integrity cases.
 
 ---
 
-## 📁 Repository Directory Structure
+## Security & Architecture Highlights
 
-```text
-student_project/
-├── assets/                 # Icons, logos, and global CSS
-├── database/
-│   └── schema.sql          # Preconfigured SQL database dump
-├── includes/
-│   ├── connect.php         # Secure MySQL database configuration
-│   ├── calculations.php    # SGPA/CGPA calculator algorithms
-│   └── header.php          # Reusable navigation components
-├── student/                # Student portal pages (dashboard, marksheets, login)
-├── teacher/                # Teacher portal pages (course management, entry, reports)
-├── index.php               # Portal landing page with 3D card layout
-└── README.md               # Project documentation
+- **Password Hashing:** `password_hash(..., PASSWORD_DEFAULT)` and `password_verify()`, with safe in-place migration for legacy accounts.
+- **SQL Injection Prevention:** MySQLi prepared statements (`prepare()` / `bind_param()`) across queries and calculations.
+- **Role-Based Access Control:** Server-side `require_role()` checks executed before any mutation or output, backed by DB verification, session ID regeneration, `HttpOnly`/`SameSite`/`Secure` cookies, and idle session timeout.
+- **CSRF & XSS Protection:** Per-session CSRF tokens on all state-changing `POST` forms (including delete/unenroll actions), `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')` output escaping, and HTTP security headers (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`).
+- **Password Recovery:** Single-use, 15-minute expiring SHA-256 reset tokens (`password_resets`), zero account enumeration, hashed security answers, and configurable mail delivery (`MAIL_DRIVER=none|mail|webhook`).
+- **Stateless Container Sessions:** MySQL-backed `ScoreHiveSessionHandler` (`user_sessions` table) so logins persist across Vercel container restarts/scaling.
+
+---
+
+## Local Setup
+
+1. **Configure Environment**
+   ```bash
+   cp .env.example .env
+   ```
+   Edit `.env` with your local MySQL credentials (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`).
+
+2. **Install Database**
+   ```bash
+   php database/install.php
+   ```
+   Or import `database/schema.sql` using MySQL / phpMyAdmin.
+   For existing databases, run the non-destructive migration script:
+   ```bash
+   php database/migrate.php
+   ```
+
+3. **Run Locally**
+   ```bash
+   php -S localhost:8000
+   ```
+   Open `http://localhost:8000/`.
+
+   Default seeded demo credentials (change in production):
+   - **Teacher:** `teacher@gmail.com` / `admin`
+   - **Student:** `rahul@gmail.com` / `1234` (security answer: `tom`)
+
+---
+
+## Vercel Deployment (Free Container Architecture)
+
+ScoreHive uses Vercel's supported **Docker Container** runtime with **FrankenPHP** (`dunglas/frankenphp:1-php8.3-alpine`), defined in `Dockerfile`, `Caddyfile`, and `vercel.json`.
+
+### Free External MySQL Database: TiDB Cloud Starter
+Vercel containers are stateless and cannot connect to a local XAMPP MySQL server. **TiDB Cloud Starter** provides a permanent free tier (5 GiB row storage, no credit card required, MySQL 8.0 compatible, TLS/SSL enabled).
+
+1. Create a free cluster at [TiDB Cloud](https://tidbcloud.com/).
+2. In the TiDB Cloud SQL Editor (or via MySQL client with TLS), create database `student_result_db` and import `database/schema.sql`.
+3. Note your TiDB connection details: `DB_HOST`, `DB_PORT` (`4000`), `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and set `DB_SSL=true`.
+
+### Vercel Environment Variables
+In your Vercel Project Settings -> **Environment Variables**, configure:
+- `APP_ENV=production`
+- `APP_URL=https://your-project.vercel.app`
+- `DB_HOST=...`
+- `DB_PORT=4000`
+- `DB_NAME=student_result_db`
+- `DB_USER=...`
+- `DB_PASSWORD=...`
+- `DB_SSL=true`
+- `SESSION_DRIVER=database`
+- `SESSION_TIMEOUT=1800`
+- `MAIL_DRIVER=none` (or `webhook` with `MAIL_WEBHOOK_URL` & `MAIL_WEBHOOK_SECRET` for outbound password reset emails)
+
+### Password Reset Email Limitation
+When `MAIL_DRIVER=none` (default free setup without an SMTP/email relay), outbound reset emails are not sent. Users with a configured security question can still reset via the **Security Question** tab on `forgot_password.php`, or you can connect a free-tier email relay webhook (`MAIL_DRIVER=webhook`).
+
+---
+
+## Running Automated Tests
+
+```bash
+php tests/SyntaxAndAuditCheck.php
+php tests/CalculationEngineTest.php
+php tests/SecurityUnitTest.php
+# With MySQL running and .env configured:
+php tests/IntegrationTest.php
 ```
-
----
-
-## 🚀 Local Installation & Setup
-
-To run this project locally, you need a PHP environment and a MySQL database (XAMPP is recommended).
-
-### Prerequisites
-1.  Download and install [XAMPP](https://www.apachefriends.org/).
-2.  Start **Apache** and **MySQL** from the XAMPP Control Panel.
-
-### Installation Steps
-
-1.  **Clone the Repository**
-    Clone this repository into your XAMPP `htdocs` directory:
-    ```bash
-    cd C:\xampp\htdocs
-    git clone https://github.com/Sarvesh0508/Student-Result-Management-System.git student_project
-    ```
-
-2.  **Import the Database**
-    *   Open your browser and navigate to `http://localhost/phpmyadmin/`.
-    *   Create a new database named `student_result_db`.
-    *   Click on the **Import** tab.
-    *   Choose the file located at `student_project/database/schema.sql` and click **Go**.
-
-3.  **Configure Database Connection**
-    Open `includes/connect.php` in your text editor and verify your database login credentials:
-    ```php
-    $conn = new mysqli("localhost", "root", "YOUR_MYSQL_PASSWORD", "student_result_db", 3306);
-    ```
-
-4.  **Run the Project**
-    Open your browser and visit:
-    `http://localhost/student_project/`
-
----
-
-## 🔒 Security Best Practices
-ScoreHive implements defensive coding principles to safeguard student records:
-*   **SQL Injection Prevention:** All user inputs queried against the database are executed using **MySQLi Prepared Statements** (parameterized queries).
-*   **Session Management:** State is verified on every page load to prevent unauthorized URL direct access.

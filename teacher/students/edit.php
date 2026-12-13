@@ -1,111 +1,171 @@
 <?php
-include("../../includes/connect.php");
-$root = "../../";
-$id = intval($_GET['id'] ?? 0);
-$msg = "";
+require_once __DIR__ . '/../../includes/connect.php';
+$root = '../../';
+require_once __DIR__ . '/../../includes/teacher_auth.php';
 
-if ($id === 0) { header("Location: list.php"); exit(); }
+$id = (int)($_GET['id'] ?? 0);
+if ($id <= 0) {
+    safe_redirect('list.php');
+}
+
+$msgType = '';
+$msgText = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $name   = $conn->real_escape_string(trim($_POST['name']));
-    $mobile = $conn->real_escape_string(trim($_POST['mobile_number']));
-    $dept   = $conn->real_escape_string(trim($_POST['department']));
-    $reg_no = $conn->real_escape_string(trim($_POST['register_number']));
-    $batch  = $conn->real_escape_string(trim($_POST['batch']));
-    $email  = $conn->real_escape_string(trim($_POST['email']));
-
-    // Check duplicate email (excluding current student)
-    $dup = $conn->query("SELECT student_id FROM student WHERE email='$email' AND student_id != $id");
-    if ($dup->num_rows > 0) {
-        $msg = "error:Another student with this email already exists!";
+    if (!require_csrf_post()) {
+        $msgType = 'danger';
+        $msgText = 'Invalid security token. Please try again.';
     } else {
-        // Update student table
-        $conn->query("
-            UPDATE student SET name='$name', register_number='$reg_no',
-            mobile_number='$mobile', department='$dept', batch='$batch', email='$email'
-            WHERE student_id=$id
-        ");
+        $name     = trim((string)($_POST['name'] ?? ''));
+        $mobile   = trim((string)($_POST['mobile_number'] ?? ''));
+        $dept     = trim((string)($_POST['department'] ?? ''));
+        $reg_no   = strtoupper(trim((string)($_POST['register_number'] ?? '')));
+        $batch    = (int)($_POST['batch'] ?? 0);
+        $email    = trim((string)($_POST['email'] ?? ''));
+        $detained = isset($_POST['is_detained']) ? 1 : 0;
 
-        // Update users table email too
-        $old_email = $conn->query("SELECT email FROM student WHERE student_id=$id")->fetch_assoc()['email'] ?? '';
-        if ($old_email && $old_email !== $email) {
-            $conn->query("UPDATE users SET email='$email' WHERE email='$old_email'");
+        if ($name === '' || $reg_no === '' || $dept === '' || $batch < 1990 || $batch > 2100 || $mobile === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $msgType = 'danger';
+            $msgText = 'Please provide valid student information.';
+        } else {
+            $conn->begin_transaction();
+            try {
+                // Capture old email BEFORE update so users table stays synced
+                $oldStmt = $conn->prepare("SELECT email FROM student WHERE student_id = ? FOR UPDATE");
+                $oldStmt->bind_param('i', $id);
+                $oldStmt->execute();
+                $oldRow = $oldStmt->get_result()->fetch_assoc();
+                $oldStmt->close();
+
+                if (!$oldRow) {
+                    $conn->rollback();
+                    safe_redirect('list.php');
+                }
+                $oldEmail = (string)$oldRow['email'];
+
+                $dupEmail = $conn->prepare("SELECT student_id FROM student WHERE email = ? AND student_id != ? LIMIT 1");
+                $dupEmail->bind_param('si', $email, $id);
+                $dupEmail->execute();
+                $hasEmailDup = $dupEmail->get_result()->num_rows > 0;
+                $dupEmail->close();
+
+                $dupReg = $conn->prepare("SELECT student_id FROM student WHERE register_number = ? AND student_id != ? LIMIT 1");
+                $dupReg->bind_param('si', $reg_no, $id);
+                $dupReg->execute();
+                $hasRegDup = $dupReg->get_result()->num_rows > 0;
+                $dupReg->close();
+
+                if ($hasEmailDup) {
+                    $conn->rollback();
+                    $msgType = 'danger';
+                    $msgText = 'Another student with this email already exists!';
+                } elseif ($hasRegDup) {
+                    $conn->rollback();
+                    $msgType = 'danger';
+                    $msgText = 'Another student with this Register Number already exists!';
+                } else {
+                    $updSt = $conn->prepare(
+                        "UPDATE student
+                         SET name = ?, register_number = ?, mobile_number = ?, department = ?, batch = ?, email = ?, is_detained = ?
+                         WHERE student_id = ?"
+                    );
+                    $updSt->bind_param('ssssisii', $name, $reg_no, $mobile, $dept, $batch, $email, $detained, $id);
+                    $updSt->execute();
+                    $updSt->close();
+
+                    $updUsr = $conn->prepare("UPDATE users SET name = ?, email = ? WHERE email = ? AND role = 'student'");
+                    $updUsr->bind_param('sss', $name, $email, $oldEmail);
+                    $updUsr->execute();
+                    $updUsr->close();
+
+                    $conn->commit();
+                    $msgType = 'success';
+                    $msgText = 'Student updated successfully!';
+                }
+            } catch (Throwable $e) {
+                $conn->rollback();
+                error_log('Edit student failed: ' . $e->getMessage());
+                $msgType = 'danger';
+                $msgText = 'Database error while updating student.';
+            }
         }
-
-        $msg = "success:Student updated successfully!";
     }
 }
 
-$row = $conn->query("SELECT * FROM student WHERE student_id=$id")->fetch_assoc();
-if (!$row) { echo "Student not found."; exit(); }
+$stmt = $conn->prepare("SELECT * FROM student WHERE student_id = ? LIMIT 1");
+$stmt->bind_param('i', $id);
+$stmt->execute();
+$row = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+
+if (!$row) {
+    safe_redirect('list.php');
+}
 ?>
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Edit Student - ScoreHive</title>
-<link rel="stylesheet" href="../../assets/css/layout.css?v=1.2">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/layout.css?v=2.0">
 </head>
 <body>
-<?php include("../../includes/header.php"); ?>
+<?php require_once __DIR__ . '/../../includes/header.php'; ?>
 <div class="main">
 
 <div class="page-title">
-    Edit Student
+    <span>Edit Student</span>
     <a href="list.php" class="btn btn-dark">&#8592; Back to Students</a>
 </div>
 
-<?php if ($msg): list($type,$text) = explode(":",$msg,2); ?>
-<div class="alert alert-<?= $type==='success'?'success':'danger' ?>">
-    <?= htmlspecialchars($text) ?>
+<?php if ($msgText !== ''): ?>
+<div class="alert alert-<?= $msgType === 'success' ? 'success' : 'danger' ?>">
+    <?= e($msgText) ?>
 </div>
 <?php endif; ?>
 
 <div class="form-box">
 <form method="POST">
+    <?= csrf_field() ?>
 
-    <label>Full Name</label>
-    <input type="text" name="name"
-           value="<?= htmlspecialchars($row['name']) ?>"
-           placeholder="e.g. Rahul Kumar" required>
+    <label for="name">Full Name</label>
+    <input id="name" type="text" name="name" value="<?= e($row['name']) ?>" required>
 
-    <label>Department</label>
-    <select name="department" required>
+    <label for="department">Department</label>
+    <select id="department" name="department" required>
         <?php
         $depts = ['CSE','ECE','EEE','MECH','CIVIL','IT','AIDS','AIML','CSD'];
         foreach ($depts as $d):
             $sel = ($row['department'] === $d) ? 'selected' : '';
         ?>
-        <option value="<?= $d ?>" <?= $sel ?>><?= $d ?></option>
+        <option value="<?= e($d) ?>" <?= $sel ?>><?= e($d) ?></option>
         <?php endforeach; ?>
     </select>
 
-    <label>Register Number</label>
-    <input type="text" name="register_number"
-           value="<?= htmlspecialchars($row['register_number'] ?? '') ?>"
-           placeholder="e.g. RA24..." required>
+    <label for="register_number">Register Number</label>
+    <input id="register_number" type="text" name="register_number" value="<?= e($row['register_number'] ?? '') ?>" required>
 
-    <label>Batch (Year of Joining)</label>
-    <input type="text" name="batch"
-           value="<?= htmlspecialchars($row['batch'] ?? '') ?>"
-           placeholder="e.g. 2021" required>
+    <label for="batch">Batch (Year of Joining)</label>
+    <input id="batch" type="number" name="batch" min="1990" max="2100" value="<?= e($row['batch'] ?? '') ?>" required>
 
-    <label>Mobile Number</label>
-    <input type="text" name="mobile_number"
-           value="<?= htmlspecialchars($row['mobile_number']) ?>"
-           placeholder="10-digit mobile" maxlength="15" required>
+    <label for="mobile_number">Mobile Number</label>
+    <input id="mobile_number" type="text" name="mobile_number" value="<?= e($row['mobile_number']) ?>" maxlength="15" required>
 
-    <label>Email</label>
-    <input type="email" name="email"
-           value="<?= htmlspecialchars($row['email']) ?>"
-           placeholder="student@email.com" required>
+    <label for="email">Email</label>
+    <input id="email" type="email" name="email" value="<?= e($row['email']) ?>" required>
 
-    <div style="background:#fff3cd;border-radius:6px;padding:10px;
-                font-size:13px;margin:10px 0;color:#856404;">
-        &#9432; Note: Login email will also be updated automatically.
+    <label style="display:flex;align-items:center;gap:10px;text-transform:none;font-size:14px;color:#1e293b;margin-top:18px;">
+        <input type="checkbox" name="is_detained" value="1" <?= !empty($row['is_detained']) ? 'checked' : '' ?> style="width:auto;">
+        Mark Student as Detained
+    </label>
+
+    <div style="background:#fffbeb;border-radius:8px;padding:10px 12px;font-size:13px;margin:14px 0;color:#92400e;">
+        &#9432; Login email is automatically kept synchronized with the student profile.
     </div>
 
-    <button type="submit" class="btn btn-primary"
-            style="width:100%;padding:11px;font-size:15px;margin-top:8px;">
+    <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;font-size:15px;">
         &#128190; Update Student
     </button>
 </form>
@@ -114,6 +174,3 @@ if (!$row) { echo "Student not found."; exit(); }
 </div>
 </body>
 </html>
-
-
-

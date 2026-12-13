@@ -1,0 +1,17 @@
+{
+    admin off
+    auto_https off
+}
+
+:{$PORT:80} {
+    root * /app
+
+    # Block direct HTTP access to internal PHP libraries, DB scripts, tests, config & metadata
+    @blocked {
+        path /includes/* /database/* /tests/* /.env* /.git* /Dockerfile /Caddyfile /vercel.json /README.md *.sql *.md
+    }
+    respond @blocked 403
+
+    encode zstd br gzip
+    php_server
+}
