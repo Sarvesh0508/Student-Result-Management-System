@@ -12,6 +12,7 @@ ALTER TABLE `users`
 -- Add display name & timestamps to users if upgrading from legacy schema
 -- (Handled idempotently by database/migrate.php; raw SQL below for MySQL 8+ / TiDB)
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `name` varchar(100) DEFAULT NULL AFTER `id`;
+ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `is_active` tinyint(1) NOT NULL DEFAULT 1 AFTER `role`;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
 

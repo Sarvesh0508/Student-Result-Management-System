@@ -2,6 +2,12 @@
 /**
  * Non-destructive Database & Password Migration Runner (CLI only)
  *
+ * Performs:
+ *   1. Pre-flight duplicate & orphaned-record checks before applying constraints
+ *   2. Idempotent schema upgrades (columns, indexes, foreign keys, supporting tables)
+ *   3. In-place password & security-answer hashing via password_hash(..., PASSWORD_DEFAULT)
+ *   4. Full SGPA / CGPA / backlog recalculation across all students
+ *
  * Usage:
  *   php database/migrate.php
  */
@@ -52,12 +58,72 @@ function fkExists(mysqli $conn, string $db, string $table, string $fkName): bool
     return $c > 0;
 }
 
-echo "Starting ScoreHive non-destructive migration...\n";
+echo "=== ScoreHive Pre-Flight Duplicate & Orphan Check ===\n";
 
-// 1. Widen users columns safely
+$preflightIssues = [];
+
+$dupChecks = [
+    'users.email' => "SELECT email AS k, COUNT(*) AS cnt FROM users GROUP BY email HAVING cnt > 1",
+    'student.email' => "SELECT email AS k, COUNT(*) AS cnt FROM student GROUP BY email HAVING cnt > 1",
+    'student.register_number' => "SELECT register_number AS k, COUNT(*) AS cnt FROM student GROUP BY register_number HAVING cnt > 1",
+    'faculty.email' => "SELECT email AS k, COUNT(*) AS cnt FROM faculty GROUP BY email HAVING cnt > 1",
+    'course.course_code' => "SELECT course_code AS k, COUNT(*) AS cnt FROM course GROUP BY course_code HAVING cnt > 1",
+    'enrollment(student_id,course_id)' => "SELECT CONCAT(student_id, ':', course_id) AS k, COUNT(*) AS cnt FROM enrollment GROUP BY student_id, course_id HAVING cnt > 1",
+    'result(student_id,course_id,attempt_no)' => "SELECT CONCAT(student_id, ':', course_id, ':', attempt_no) AS k, COUNT(*) AS cnt FROM result GROUP BY student_id, course_id, attempt_no HAVING cnt > 1",
+    'semester_result(student_id,semester)' => "SELECT CONCAT(student_id, ':', semester) AS k, COUNT(*) AS cnt FROM semester_result GROUP BY student_id, semester HAVING cnt > 1",
+];
+
+foreach ($dupChecks as $label => $sql) {
+    $res = $conn->query($sql);
+    if ($res->num_rows > 0) {
+        $examples = [];
+        while ($row = $res->fetch_assoc()) {
+            $examples[] = $row['k'] . ' (x' . $row['cnt'] . ')';
+        }
+        $preflightIssues[] = "[DUPLICATE] $label: " . implode(', ', $examples);
+        echo "[CONFLICT] Duplicate values in $label: " . implode(', ', $examples) . "\n";
+    } else {
+        echo "[OK] No duplicates in $label\n";
+    }
+}
+
+$orphanChecks = [
+    'enrollment -> student' => "SELECT COUNT(*) AS c FROM enrollment e LEFT JOIN student s ON e.student_id = s.student_id WHERE s.student_id IS NULL",
+    'enrollment -> course'  => "SELECT COUNT(*) AS c FROM enrollment e LEFT JOIN course c ON e.course_id = c.course_id WHERE c.course_id IS NULL",
+    'enrollment -> faculty' => "SELECT COUNT(*) AS c FROM enrollment e LEFT JOIN faculty f ON e.faculty_id = f.faculty_id WHERE e.faculty_id IS NOT NULL AND f.faculty_id IS NULL",
+    'result -> student'     => "SELECT COUNT(*) AS c FROM result r LEFT JOIN student s ON r.student_id = s.student_id WHERE s.student_id IS NULL",
+    'result -> course'      => "SELECT COUNT(*) AS c FROM result r LEFT JOIN course c ON r.course_id = c.course_id WHERE c.course_id IS NULL",
+    'malpractice -> student'=> "SELECT COUNT(*) AS c FROM malpractice m LEFT JOIN student s ON m.student_id = s.student_id WHERE s.student_id IS NULL",
+    'malpractice -> course' => "SELECT COUNT(*) AS c FROM malpractice m LEFT JOIN course c ON m.course_id = c.course_id WHERE c.course_id IS NULL",
+    'semester_result -> student' => "SELECT COUNT(*) AS c FROM semester_result sr LEFT JOIN student s ON sr.student_id = s.student_id WHERE s.student_id IS NULL",
+];
+
+foreach ($orphanChecks as $label => $sql) {
+    $cnt = (int)$conn->query($sql)->fetch_assoc()['c'];
+    if ($cnt > 0) {
+        $preflightIssues[] = "[ORPHAN] $label has $cnt orphaned row(s)";
+        echo "[CONFLICT] $label has $cnt orphaned row(s)\n";
+    } else {
+        echo "[OK] No orphans in $label\n";
+    }
+}
+
+if (!empty($preflightIssues)) {
+    fwrite(STDERR, "\nMigration aborted safely BEFORE applying constraints. Resolve the conflicts above first.\n");
+    exit(1);
+}
+
+echo "\n=== Applying Schema Upgrades ===\n";
+
+// 1. Widen users columns safely & add missing columns
 $conn->query("ALTER TABLE `users` MODIFY COLUMN `email` varchar(100) NOT NULL, MODIFY COLUMN `password` varchar(255) NOT NULL, MODIFY COLUMN `role` varchar(20) NOT NULL DEFAULT 'student', MODIFY COLUMN `security_question` varchar(150) DEFAULT NULL, MODIFY COLUMN `answer` varchar(255) DEFAULT NULL");
 if (!columnExists($conn, $dbName, 'users', 'name')) {
     $conn->query("ALTER TABLE `users` ADD COLUMN `name` varchar(100) DEFAULT NULL AFTER `id`");
+    echo "Added users.name column.\n";
+}
+if (!columnExists($conn, $dbName, 'users', 'is_active')) {
+    $conn->query("ALTER TABLE `users` ADD COLUMN `is_active` tinyint(1) NOT NULL DEFAULT 1 AFTER `role`");
+    echo "Added users.is_active column.\n";
 }
 if (!columnExists($conn, $dbName, 'users', 'created_at')) {
     $conn->query("ALTER TABLE `users` ADD COLUMN `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP");

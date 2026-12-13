@@ -21,6 +21,7 @@ CREATE TABLE `users` (
   `email` varchar(100) NOT NULL,
   `password` varchar(255) NOT NULL,
   `role` varchar(20) NOT NULL DEFAULT 'student',
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `security_question` varchar(150) DEFAULT NULL,
   `answer` varchar(255) DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
