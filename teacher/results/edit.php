@@ -158,7 +158,7 @@ if (!$row) {
 
         <label for="result_status">Result Status (Override)</label>
         <select id="result_status" name="result_status">
-            <option value="">-- Auto Calculate from Marks --</option>
+            <option value="">-- Auto Calculate (PASS &ge;50 / FAIL &lt;50) --</option>
             <option value="WITHHELD" <?= $row['result_status'] === 'WITHHELD' ? 'selected' : '' ?>>WITHHELD</option>
             <option value="INCOMPLETE" <?= $row['result_status'] === 'INCOMPLETE' ? 'selected' : '' ?>>INCOMPLETE</option>
         </select>

@@ -338,13 +338,13 @@ if (!function_exists('require_role')) {
         }
 
         // Re-verify user against database (never trust raw session blindly)
-        $stmt = $conn->prepare("SELECT id, email, role, name FROM users WHERE id = ? LIMIT 1");
+        $stmt = $conn->prepare("SELECT id, email, role, name, is_active FROM users WHERE id = ? LIMIT 1");
         $stmt->bind_param('i', $userId);
         $stmt->execute();
         $user = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        if (!$user || $user['role'] !== $role) {
+        if (!$user || $user['role'] !== $role || (int)($user['is_active'] ?? 1) !== 1) {
             logout_user_session();
             $fail();
         }

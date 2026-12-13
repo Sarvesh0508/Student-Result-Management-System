@@ -22,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = 'Please enter a valid email and password.';
         } else {
             $stmt = $conn->prepare(
-                "SELECT id, name, email, password, role
+                "SELECT id, name, email, password, role, is_active
                  FROM users
                  WHERE email = ? AND role IN ('teacher', 'admin')
                  LIMIT 1"
@@ -32,7 +32,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $row = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
-            if ($row && verify_and_upgrade_password($conn, (int)$row['id'], $pass, (string)$row['password'])) {
+            if ($row && (int)($row['is_active'] ?? 1) !== 1) {
+                $msg = 'Your account is deactivated. Please contact administration.';
+            } elseif ($row && verify_and_upgrade_password($conn, (int)$row['id'], $pass, (string)$row['password'])) {
                 $displayName = trim((string)($row['name'] ?? ''));
                 if ($displayName === '') {
                     $displayName = (string)$row['email'];

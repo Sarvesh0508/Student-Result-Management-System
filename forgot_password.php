@@ -44,14 +44,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msgType = 'error';
             $msgText = $genericFail;
         } else {
-            $stmt = $conn->prepare("SELECT id, security_question, answer FROM users WHERE email = ? LIMIT 1");
+            $stmt = $conn->prepare("SELECT id, security_question, answer, is_active FROM users WHERE email = ? LIMIT 1");
             $stmt->bind_param('s', $email);
             $stmt->execute();
             $user = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
             $valid = false;
-            if ($user && !empty($user['security_question']) && !empty($user['answer'])) {
+            if ($user && (int)($user['is_active'] ?? 1) === 1 && !empty($user['security_question']) && !empty($user['answer'])) {
                 if (hash_equals((string)$user['security_question'], $q)) {
                     $valid = verify_and_upgrade_security_answer($conn, (int)$user['id'], $ans, (string)$user['answer']);
                 }
@@ -74,13 +74,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msgType = 'error';
             $msgText = 'Please enter a valid email address.';
         } else {
-            $stmt = $conn->prepare("SELECT id, email FROM users WHERE email = ? LIMIT 1");
+            $stmt = $conn->prepare("SELECT id, email, is_active FROM users WHERE email = ? LIMIT 1");
             $stmt->bind_param('s', $email);
             $stmt->execute();
             $user = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
-            if ($user) {
+            if ($user && (int)($user['is_active'] ?? 1) === 1) {
                 $token   = create_reset_token($conn, (int)$user['id']);
                 $baseUrl = rtrim((string)(env_val('APP_URL', '') ?? ''), '/');
                 if ($baseUrl === '') {

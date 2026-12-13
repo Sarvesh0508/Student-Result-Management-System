@@ -12,7 +12,7 @@ require_once __DIR__ . '/security.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-$db_host = env_val('DB_HOST', 'localhost');
+$db_host = env_val('DB_HOST', '127.0.0.1');
 $db_user = env_val('DB_USER', 'root');
 $db_pass = env_val('DB_PASSWORD', env_val('DB_PASS', ''));
 $db_name = env_val('DB_NAME', 'student_result_db');
@@ -48,7 +48,7 @@ if (!$conn) {
     die('Database service is temporarily unavailable.');
 }
 
-$conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, 6);
+$conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, 3);
 
 $flags = 0;
 if ($useSsl) {

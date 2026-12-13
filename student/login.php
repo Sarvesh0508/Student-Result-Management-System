@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = 'Please enter a valid email and password.';
         } else {
             $stmt = $conn->prepare(
-                "SELECT u.id, u.email, u.password, u.role, s.student_id, s.name
+                "SELECT u.id, u.email, u.password, u.role, u.is_active, s.student_id, s.name
                  FROM users u
                  JOIN student s ON u.email = s.email
                  WHERE u.email = ? AND u.role = 'student'
@@ -34,7 +34,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $row = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
-            if ($row && verify_and_upgrade_password($conn, (int)$row['id'], $pass, (string)$row['password'])) {
+            if ($row && (int)($row['is_active'] ?? 1) !== 1) {
+                $msg = 'Your account is deactivated. Please contact administration.';
+            } elseif ($row && verify_and_upgrade_password($conn, (int)$row['id'], $pass, (string)$row['password'])) {
                 login_user_session([
                     'user_id'    => (int)$row['id'],
                     'student_id' => (int)$row['student_id'],
