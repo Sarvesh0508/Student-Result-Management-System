@@ -72,6 +72,27 @@ foreach (['assets/img/logo.png', 'assets/img/student_bg.png', 'assets/img/teache
     }
 }
 
+// Verify responsive viewport and CSRF protection on all UI PHP pages with forms
+$uiFiles = array_merge(
+    [$root . '/index.php', $root . '/forgot_password.php', $root . '/reset_password.php'],
+    glob($root . '/student/*.php'),
+    glob($root . '/teacher/*.php'),
+    glob($root . '/teacher/*/*.php')
+);
+foreach ($uiFiles as $uf) {
+    $base = basename($uf);
+    if (in_array($base, ['nav.php', 'get_available_courses.php'], true)) {
+        continue;
+    }
+    $src = file_get_contents($uf);
+    if (str_contains($src, '<head>') && !str_contains($src, 'name="viewport"')) {
+        $failures[] = "Missing responsive viewport meta tag in: $uf";
+    }
+    if (preg_match('/<form\b[^>]*method\s*=\s*["\']post["\']/i', $src) && !str_contains($src, 'csrf_field()')) {
+        $failures[] = "Missing csrf_field() in POST form inside: $uf";
+    }
+}
+
 echo "Checked $checkedPhp PHP files.\n";
 if (!empty($failures)) {
     foreach ($failures as $f) {

@@ -68,8 +68,12 @@ ScoreHive is a PHP 8.x & MySQL Academic Result Management Portal with distinct *
 
 ScoreHive uses Vercel's supported **Docker Container** runtime with **FrankenPHP** (`dunglas/frankenphp:1-php8.3-alpine`), defined in `Dockerfile`, `Caddyfile`, and `vercel.json`.
 
+### Vercel Hosting & Free-Tier Notes
+- **Vercel Hobby Plan:** Container deployments run on Vercel Fluid Compute with Active CPU metering (4 CPU-hours, 360 GB-hours provisioned memory, and 100 GB Fast Data Transfer/month on Hobby; deployments hard-pause if monthly limits are exceeded rather than incurring surprise charges).
+- **Read-only Container Filesystem:** Only `/tmp` is writable at runtime; `XDG_DATA_HOME`/`XDG_CONFIG_HOME` point to `/tmp`, `persist_config off` is set in `Caddyfile`, and PHP sessions are persisted in MySQL (`user_sessions`).
+
 ### Free External MySQL Database: TiDB Cloud Starter
-Vercel containers are stateless and cannot connect to a local XAMPP MySQL server. **TiDB Cloud Starter** provides a permanent free tier (5 GiB row storage, no credit card required, MySQL 8.0 compatible, TLS/SSL enabled).
+Vercel containers are stateless and cannot connect to a local XAMPP MySQL server. **TiDB Cloud Starter** provides a permanent free tier (up to 5 GiB row storage + 5 GiB columnar storage + 50 million Request Units/month per instance, up to 400 concurrent connections, 340s AWS idle timeout, no credit card required, MySQL 8.0 wire protocol, TLS/SSL enabled). When monthly free RUs or storage are exhausted, new connections are rejected until reset rather than charging overage fees when spend limit is `$0`.
 
 1. Create a free cluster at [TiDB Cloud](https://tidbcloud.com/).
 2. In the TiDB Cloud SQL Editor (or via MySQL client with TLS), create database `student_result_db` and import `database/schema.sql`.

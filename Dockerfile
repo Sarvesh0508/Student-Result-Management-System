@@ -19,7 +19,9 @@ RUN { \
         echo "session.use_only_cookies=1"; \
     } > /usr/local/etc/php/conf.d/scorehive-prod.ini
 
-ENV PORT=80
+ENV PORT=80 \
+    XDG_DATA_HOME=/tmp/caddy-data \
+    XDG_CONFIG_HOME=/tmp/caddy-config
 
 EXPOSE 80
 
